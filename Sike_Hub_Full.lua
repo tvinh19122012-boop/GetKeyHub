@@ -65,70 +65,118 @@ C[61]="5JFlTJsdXyhB/AHnGv0wos3BKhvhUYaB1IxNtBUC1wUrMHre8mNuP+6xWv3oyGN6Ov6np7Q6D
 local O={44,55,52,34,21,17,30,19,61,13,1,10,42,18,16,32,3,49,9,36,31,29,51,53,6,8,15,4,56,12,27,2,54,59,39,23,33,5,58,28,7,48,43,14,45,26,20,57,41,25,22,50,11,47,38,37,24,46,35,60,40}
 local K="5Ik3#Hvb_2026_K9x"
 
+
 local t={}
 for i=1,#O do t[i]=C[O[i]] end
 local s=table.concat(t)
+C,O,t=nil,nil,nil
 
-local D={}
+local unpack = unpack or table.unpack
 local AL="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-for i=1,64 do D[AL:sub(i,i)]=i-1 end
-
-local function d64(x)
-  x=x:gsub("[^%w%+/=]","")
-  return (x:gsub("....",function(q)
-    local a=D[q:sub(1,1)]
-    if not a then return "" end
-    local b=D[q:sub(2,2)] or 0
-    local c=D[q:sub(3,3)] or 0
-    local d=D[q:sub(4,4)] or 0
-    local v=a*262144+b*4096+c*64+d
-    local c1=math.floor(v/65536)%256
-    local c2=math.floor(v/256)%256
-    local c3=v%256
-    if q:sub(3,3)=="=" then return string.char(c1) end
-    if q:sub(4,4)=="=" then return string.char(c1,c2) end
-    return string.char(c1,c2,c3)
-  end))
-end
+local V={}
+for i=1,64 do V[AL:byte(i)]=i-1 end
 
 local bx=bit32 and bit32.bxor
 if not bx then
-  local T={}
   local function x4(a,b)
     local r,p=0,1
-    for _=1,8 do
+    while a>0 or b>0 do
       local u,v=a%2,b%2
       if u~=v then r=r+p end
       a=(a-u)/2 b=(b-v)/2 p=p*2
     end
     return r
   end
-  for a=0,255 do for b=0,255 do T[a*256+b+1]=x4(a,b) end end
-  bx=function(a,b) return T[a*256+b+1] end
+  bx=function(a,b) return x4(a,b) end
 end
 
-local function rc4(key,data)
-  local S={} local k={}
+local function rc4key(key)
+  local S={}
   local kl=#key
-  for i=1,256 do S[i]=i-1 k[i]=key:byte((i-1)%kl+1) end
+  for i=1,256 do S[i]=i-1 end
   local j=0
   for i=1,256 do
-    j=(j+S[i]+k[i])%256
+    j=(j+S[i]+key:byte((i-1)%kl+1))%256
     S[i],S[j+1]=S[j+1],S[i]
   end
-  local o={} local i,j2=1,0
-  for n=1,#data do
-    i=i%256+1
-    j2=(j2+S[i])%256
-    S[i],S[j2+1]=S[j2+1],S[i]
-    local kk=(S[i]+S[j2+1])%256
-    o[n]=string.char(bx(data:byte(n),S[kk+1]))
-  end
-  return table.concat(o)
+  return S,key
 end
 
-local src=rc4(K,d64(s))
-C,O,t,s=nil,nil,nil,nil
+local function decode()
+  local hasBuf = (type(buffer)=="table") and buffer.create and buffer.writeu8 and buffer.readu8 and buffer.tostring
+  if hasBuf then
+    local m = #s - (#s % 4)
+    local cap = math.floor(m/4)*3
+    local buf = buffer.create(cap+8)
+    local o = 0
+    local V0,V1,V2,V3 = V,V,V,V
+    for i=1,m,4 do
+      local a,b,c,d = string.byte(s,i,i+3)
+      local v = (V[a] or 0)*262144 + (V[b] or 0)*4096 + (V[c] or 0)*64 + (V[d] or 0)
+      buffer.writeu8(buf,o,math.floor(v/65536)%256) o=o+1
+      if c ~= 61 then
+        buffer.writeu8(buf,o,math.floor(v/256)%256) o=o+1
+        if d ~= 61 then
+          buffer.writeu8(buf,o,v%256) o=o+1
+        end
+      end
+    end
+    s=nil
+    local S,K = rc4key("5Ik3#Hvb_2026_K9x")
+    local i2,j2=1,0
+    for n=0,o-1 do
+      i2=i2%256+1
+      j2=(j2+S[i2])%256
+      S[i2],S[j2+1]=S[j2+1],S[i2]
+      local kk=(S[i2]+S[j2+1])%256
+      buffer.writeu8(buf,n,bx(buffer.readu8(buf,n),S[kk+1]))
+    end
+    return buffer.tostring(buf,0,o)
+  end
+  -- fallback: chunked string.char (no buffer lib)
+  local out,acc,an={},{},0
+  local PER=4096
+  local m=#s-(#s%4)
+  for i=1,m,4 do
+    local a,b,c,d = string.byte(s,i,i+3)
+    local v = (V[a] or 0)*262144 + (V[b] or 0)*4096 + (V[c] or 0)*64 + (V[d] or 0)
+    an=an+1 acc[an]=math.floor(v/65536)%256
+    if c ~= 61 then
+      an=an+1 acc[an]=math.floor(v/256)%256
+      if d ~= 61 then an=an+1 acc[an]=v%256 end
+    end
+    if an>=PER-2 then out[#out+1]=string.char(unpack(acc,1,an)) an=0 end
+  end
+  if an>0 then out[#out+1]=string.char(unpack(acc,1,an)) end
+  local bin=table.concat(out)
+  s=nil
+  local S=rc4key("5Ik3#Hvb_2026_K9x")
+  out,acc,an={},{},0
+  local n=#bin
+  local i2,j2=1,0
+  local CH=8192
+  local pos=1
+  while pos<=n do
+    local last=pos+CH-1 if last>n then last=n end
+    local chunk={string.byte(bin,pos,last)}
+    local cl=last-pos+1
+    for t=1,cl do
+      i2=i2%256+1
+      j2=(j2+S[i2])%256
+      S[i2],S[j2+1]=S[j2+1],S[i2]
+      local kk=(S[i2]+S[j2+1])%256
+      an=an+1
+      acc[an]=bx(chunk[t],S[kk+1])
+      if an>=PER then out[#out+1]=string.char(unpack(acc,1,an)) an=0 end
+    end
+    pos=last+1
+  end
+  if an>0 then out[#out+1]=string.char(unpack(acc,1,an)) end
+  return table.concat(out)
+end
+
+local src=decode()
 local fn,err=loadstring(src,"SikeHub")
+src=nil
 if not fn then error(err) end
 return fn()
