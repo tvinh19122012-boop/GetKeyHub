@@ -94,6 +94,12 @@ const store = {
     if (!USE_DB) { mem.keys[key] = v; saveFile(); return; }
     await sb("/sike_keys", "POST", toKeyRow(key, v), "resolution=merge-duplicates,return=representation");
   },
+  async insertKeyRaw(key, v) { // chi 4 cot co ban (du phong khi bang thieu cot phu)
+    if (!USE_DB) { mem.keys[key] = v; saveFile(); return; }
+    await sb("/sike_keys", "POST", {
+      key, hwid: v.hwid, created_at: v.createdAt, expires_at: v.expiresAt,
+    }, "return=representation");
+  },
   async insertKey(key, v) { // insert moi, trung PK thi nem loi 409
     if (!USE_DB) {
       if (mem.keys[key]) { const e = new Error("duplicate"); e.status = 409; throw e; }
@@ -281,11 +287,18 @@ app.get("/api/redeem", async (req, res) => {
       const key = await genUniqueKey();
       const now = Date.now();
       const devs = (isNaN(AUTO_DEVICES) || AUTO_DEVICES <= 0) ? 1 : Math.min(AUTO_DEVICES, 10);
-      await store.insertKey(key, {
+      const rec = {
         hwid: "*", createdAt: now,
         expiresAt: now + KEY_TTL_HOURS * 3600 * 1000,
         maxDevices: devs, hwids: [], note: "auto",
-      });
+      };
+      try {
+        await store.insertKey(key, rec);
+      } catch (e) {
+        if (e.status === 409) throw e;
+        console.error("[redeem] insert day du loi, thu ban toi gian:", e.message);
+        await store.insertKeyRaw(key, rec);
+      }
       p.used = true;
       await store.setPending(token, p);
       const v = await store.getKey(key);
