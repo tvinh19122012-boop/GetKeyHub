@@ -215,7 +215,8 @@ app.get("/api/getlink", async (req, res) => {
     const auto = req.query.auto === "1" || hwid === "";
     if (!auto && !validHwid(hwid)) return res.json({ status: "error", message: "Thieu HWID hop le." });
     if (!LINK4M_API) return res.json({ status: "error", message: "Server chua cau hinh LINK4M_API." });
-    const SITE = SITE_URL || SITE_FALLBACK;
+    // Chi dung SITE_URL neu no tro dung trang web moi; con lai dung mac dinh
+    const SITE = (SITE_URL && /sikekey|github\.io/i.test(SITE_URL)) ? SITE_URL : SITE_FALLBACK;
 
     const now = Date.now();
     const rlKey = auto ? "ip:" + clientIp(req) : hwid;
