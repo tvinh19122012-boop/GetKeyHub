@@ -1,20 +1,19 @@
 --[[ ============================================================
-     SIKE HUB - LOADER v3
-     - Chay duoc tren DeltaX / moi executor Android
-     - Hub khong giai ma tren may -> khong dong bang
-     - Key verify qua server, key luu lai may
+     SIKE HUB - LOADER v4  (kieu GOC)
+     - Tai file hub .lua sach roi load thang, y nhu script goc
+     - KHONG giai ma: khong base64, khong RC4, khong loc ky tu dem
+     - Chi 1 request verify key + 1 request tai hub
      ============================================================ ]]
 
 local CFG = {
+    HUB      = "https://raw.githubusercontent.com/tvinh19122012-boop/GetKeyHub/main/Sike_Hub_Full.lua",
     API_BASE = "https://getkeyhub.onrender.com",
-    PAYLOAD  = "https://sikehub-k7m2.web.zaka.live/hub_a8f3c9.txt",
-    PAYLOAD_VER = "1",  -- tang so nay moi lan hub duoc cap nhat
     GETKEY   = "https://sikekey-k7m2.web.zaka.live/",
     KEY_FILE = "sikehub_key.txt",
 }
 
-local Players   = game:GetService("Players")
-local LP        = Players.LocalPlayer
+local Players     = game:GetService("Players")
+local LP          = Players.LocalPlayer
 local HttpService = game:GetService("HttpService")
 
 local GENV = (getgenv and getgenv()) or _G
@@ -25,7 +24,7 @@ local function svc(name)
     return nil
 end
 
--- ================= HTTP (nhieu duong, chiu executor yeu) =================
+-- ================= HTTP =================
 local function enc(s)
     local t = {}
     s = tostring(s)
@@ -58,7 +57,7 @@ local function httpGet(url)
     local r = rawGet(url)
     if r then return r end
     local sep = url:find("?", 1, true) and "&" or "?"
-    local bust = sep .. "t=" .. tostring(os.time()) .. tostring(math.random(100, 999))
+    local bust = sep .. "t=" .. tostring(os.time())
     return rawGet(url .. bust)
 end
 
@@ -81,7 +80,7 @@ local function getHWID()
     return (tostring(h):gsub("[^%w%-_%.%|]", ""))
 end
 
--- ================= UI PHU =================
+-- ================= PHU =================
 local function notify(text, dur)
     local sg = svc("StarterGui")
     if not sg then return end
@@ -233,7 +232,6 @@ local function buildUI(msg)
     pcall(function()
         link.MouseButton1Click:Connect(function()
             pcall(function() setclipboard(CFG.GETKEY) end)
-            notify("Da copy link lay key: " .. CFG.GETKEY, 5)
             status.TextColor3 = Color3.fromRGB(140, 220, 140)
             status.Text = "Da copy link lay key vao clipboard."
         end)
@@ -249,10 +247,7 @@ local function verifyKey(key)
     for i = 1, 3 do
         body = httpGet(url)
         if body and body ~= "" then break end
-        if i < 3 then
-            notify("Server dang khoi dong, cho chut...", 4)
-            task.wait(3)
-        end
+        if i < 3 then task.wait(2) end
     end
     if not body then return false, "Khong ket noi duoc server key." end
 
@@ -271,34 +266,26 @@ local function verifyKey(key)
     return false, "Key khong hop le (" .. r .. ")"
 end
 
--- ================= LOAD HUB =================
+-- ================= LOAD HUB (giong script goc) =================
 local function loadHub(key, hud)
-    notify("Dang kiem tra key...", 5)
     local okKey, errKey = verifyKey(key)
     if not okKey then return false, errKey end
 
-    notify("Dang tai hub...", 5)
-    local pUrl = CFG.PAYLOAD .. "?v=" .. tostring(CFG.PAYLOAD_VER)
-    local raw = httpGet(pUrl)
-    if (not raw) or #raw < 100000 then
-        task.wait(2)
-        raw = httpGet(pUrl)
+    local src = httpGet(CFG.HUB)
+    if (not src) or #src < 200000 then
+        task.wait(1)
+        src = httpGet(CFG.HUB)
     end
-    if (not raw) or #raw < 100000 then
+    if (not src) or #src < 200000 then
         return false, "Khong tai duoc hub. Thu lai sau."
     end
-
-    local src = raw:gsub("\1", "")
-    if #src < 100000 then return false, "Hub bi loi khi tai. Thu lai sau." end
-
-    if hud then pcall(function() hud:Destroy() end) end
-    notify("Dang chay Sike Hub...", 4)
-    task.wait()
 
     local fn, cerr = loadstring(src, "SikeHub")
     if not fn then return false, "Loi compile: " .. tostring(cerr) end
 
+    if hud then pcall(function() hud:Destroy() end) end
     clearOldHub()
+
     local ok, e = pcall(fn)
     GENV.__SIKE_LOADING = false
     if not ok then
@@ -315,11 +302,6 @@ if GENV.__SIKE_LOADING then
 end
 GENV.__SIKE_LOADING = true
 
-local function bail(msg)
-    GENV.__SIKE_LOADING = false
-    return msg
-end
-
 local saved = readSaved()
 if saved and saved ~= "" then
     local okRun, msg = loadHub(saved, nil)
@@ -327,7 +309,7 @@ if saved and saved ~= "" then
         GENV.__SIKE_LOADING = false
         return
     end
-    bail(msg)
+    GENV.__SIKE_LOADING = false
     if msg and (msg:find("tai duoc") or msg:find("ket noi")) then
         notify(msg, 6)
         return
