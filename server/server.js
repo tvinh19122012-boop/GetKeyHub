@@ -25,6 +25,10 @@ const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
 const SUPABASE_KEY = (process.env.SUPABASE_KEY || "").trim(); // dung SERVICE_ROLE key
 const USE_DB = !!(SUPABASE_URL && SUPABASE_KEY);
 const TOKEN_TTL_MIN = 30;
+// --- che do khong can HWID (web 1 nut bam) ---
+const SITE_FALLBACK = "https://sikekey-k7m2.web.zaka.live";
+const AUTO_DEVICES = parseInt(process.env.AUTO_DEVICES || "1", 10); // so may toi da 1 key tu khoa
+const AUTO_KEYS_PER_DAY = parseInt(process.env.AUTO_KEYS_PER_DAY || "6", 10); // gioi han key / IP / 24h
 
 // ---------- Supabase REST helper ----------
 async function sb(path, method = "GET", body = null, prefer = "return=representation") {
@@ -180,6 +184,26 @@ function validHwid(h) {
 
 const lastLinkAt = {};
 
+// --- che do web 1 nut bam: gioi han key theo IP ---
+const autoByIp = new Map(); // ip -> { day, count }
+function clientIp(req) {
+  const xf = (req.headers["x-forwarded-for"] || "").toString().split(",")[0].trim();
+  return xf || (req.socket && req.socket.remoteAddress) || "unknown";
+}
+function allowAutoKey(ip) {
+  const day = new Date().toISOString().slice(0, 10);
+  const rec = autoByIp.get(ip);
+  const max = (isNaN(AUTO_KEYS_PER_DAY) || AUTO_KEYS_PER_DAY <= 0) ? 6 : AUTO_KEYS_PER_DAY;
+  if (!rec || rec.day !== day) { autoByIp.set(ip, { day, count: 1 }); return true; }
+  if (rec.count >= max) return false;
+  rec.count += 1;
+  return true;
+}
+setInterval(() => {
+  const day = new Date().toISOString().slice(0, 10);
+  for (const [ip, rec] of autoByIp) if (rec.day !== day) autoByIp.delete(ip);
+}, 30 * 60 * 1000);
+
 // ---------- routes ----------
 app.get("/", (req, res) => {
   res.json({ status: "success", service: "SIKE HUB Key Server", storage: USE_DB ? "supabase" : "file", time: new Date().toISOString() });
@@ -188,20 +212,27 @@ app.get("/", (req, res) => {
 app.get("/api/getlink", async (req, res) => {
   try {
     const hwid = (req.query.hwid || "").toString().trim();
-    if (!validHwid(hwid)) return res.json({ status: "error", message: "Thieu HWID hop le." });
+    const auto = req.query.auto === "1" || hwid === "";
+    if (!auto && !validHwid(hwid)) return res.json({ status: "error", message: "Thieu HWID hop le." });
     if (!LINK4M_API) return res.json({ status: "error", message: "Server chua cau hinh LINK4M_API." });
-    if (!SITE_URL) return res.json({ status: "error", message: "Server chua cau hinh SITE_URL." });
+    const SITE = SITE_URL || SITE_FALLBACK;
 
     const now = Date.now();
-    if (lastLinkAt[hwid] && now - lastLinkAt[hwid] < 60 * 1000) {
-      return res.json({ status: "error", message: "Cho 60s roi lay link moi." });
+    const rlKey = auto ? "ip:" + clientIp(req) : hwid;
+    if (lastLinkAt[rlKey] && now - lastLinkAt[rlKey] < (auto ? 15 : 60) * 1000) {
+      return res.json({ status: "error", message: "Cho vai giay roi lay lai." });
     }
-    lastLinkAt[hwid] = now;
+    if (auto && !allowAutoKey(clientIp(req))) {
+      return res.json({ status: "error", message: "Hom nay ban da lay du key. Quay lai sau nhe." });
+    }
+    lastLinkAt[rlKey] = now;
 
     const token = crypto.randomBytes(16).toString("hex");
-    await store.setPending(token, { hwid, createdAt: now, used: false });
+    await store.setPending(token, { hwid: auto ? "*" : hwid, createdAt: now, used: false });
 
-    const dest = `${SITE_URL}/getkey.html?hwid=${encodeURIComponent(hwid)}&token=${token}`;
+    const dest = auto
+      ? `${SITE}/getkey.html?token=${token}&auto=1`
+      : `${SITE}/getkey.html?hwid=${encodeURIComponent(hwid)}&token=${token}`;
     const r = await fetch("https://link4m.co/api-shorten/v2", {
       method: "POST",
       headers: {
@@ -231,13 +262,33 @@ app.get("/api/redeem", async (req, res) => {
   try {
     const hwid = (req.query.hwid || "").toString().trim();
     const token = (req.query.token || "").toString().trim();
-    if (!validHwid(hwid) || !/^[a-f0-9]{32}$/.test(token)) {
+    if (!/^[a-f0-9]{32}$/.test(token)) {
       return res.json({ status: "error", message: "Link khong hop le. Hay lay link moi trong script." });
     }
     await cleanup();
     const p = await store.getPending(token);
-    if (!p || p.used || p.hwid !== hwid) {
+    if (!p || p.used) {
       return res.json({ status: "error", message: "Link het han hoac da dung. Hay lay link moi trong script." });
+    }
+    const isAuto = p.hwid === "*";
+    if (!isAuto && (!validHwid(hwid) || p.hwid !== hwid)) {
+      return res.json({ status: "error", message: "Link het han hoac da dung. Hay lay link moi trong script." });
+    }
+
+    // --- khong can HWID: cap key dung chung, tu khoa vao may dau tien nhap ---
+    if (isAuto) {
+      const key = await genUniqueKey();
+      const now = Date.now();
+      const devs = (isNaN(AUTO_DEVICES) || AUTO_DEVICES <= 0) ? 1 : Math.min(AUTO_DEVICES, 10);
+      await store.insertKey(key, {
+        hwid: "*", createdAt: now,
+        expiresAt: now + KEY_TTL_HOURS * 3600 * 1000,
+        maxDevices: devs, hwids: [], note: "auto",
+      });
+      p.used = true;
+      await store.setPending(token, p);
+      const v = await store.getKey(key);
+      return res.json({ status: "success", key, expiresAt: v.expiresAt, reused: false, auto: true, maxDevices: devs });
     }
 
     const old = await store.findValidByHwid(hwid);
@@ -263,17 +314,25 @@ app.get("/api/verify", async (req, res) => {
   try {
     const key = (req.query.key || "").toString().trim().toUpperCase();
     const hwid = (req.query.hwid || "").toString().trim();
-    if (!key || !validHwid(hwid)) {
+    const checkOnly = !validHwid(hwid);
+    if (!key) {
       return res.json({ status: "success", valid: false, reason: "missing" });
     }
     const v = await store.getKey(key);
     if (!v) return res.json({ status: "success", valid: false, reason: "not_found" });
-    if (v.hwid !== "*" && v.hwid !== hwid) {
+    if (!checkOnly && v.hwid !== "*" && v.hwid !== hwid) {
       return res.json({ status: "success", valid: false, reason: "wrong_hwid" });
     }
     if (v.expiresAt && v.expiresAt <= Date.now()) {
       await store.delKey(key);
       return res.json({ status: "success", valid: false, reason: "expired" });
+    }
+    if (checkOnly) {
+      return res.json({
+        status: "success", valid: true, expiresAt: v.expiresAt, hwid: v.hwid,
+        devices: Array.isArray(v.hwids) ? v.hwids.length : (v.hwid === "*" ? 0 : 1),
+        maxDevices: v.hwid === "*" ? (v.maxDevices || 0) : 1,
+      });
     }
     if (v.hwid === "*") {
       v.hwids = Array.isArray(v.hwids) ? v.hwids : [];

@@ -1,0 +1,14 @@
+# SIKE HUB - danh sach key
+# Cu phap: KEY|NGAY_HET_HAN(YYYY-MM-DD, de trong = khong han)|GHI CHU
+# Them key: copy 1 dong, sua ma. Xoa key: xoa dong do.
+
+SIKE-8Y7Z-2U19-SIUK|2027-12-31|key tang ban dau
+SIKE-DMNM-1UEA-KM7A|2027-12-31|key tang ban dau
+SIKE-N5CS-NCY6-95PB|2027-12-31|key tang ban dau
+SIKE-Q9CX-KHG8-NSUU|2027-12-31|key tang ban dau
+SIKE-4KY4-H781-X7KE|2027-12-31|key tang ban dau
+SIKE-2B7E-JQD4-HJ4P|2027-12-31|key tang ban dau
+SIKE-IV2B-737S-XOJT|2027-12-31|key tang ban dau
+SIKE-TR3L-9LZI-S01A|2027-12-31|key tang ban dau
+SIKE-0WSJ-5TTG-0IK6|2027-12-31|key tang ban dau
+SIKE-1HNS-B2FW-L3VL|2027-12-31|key tang ban dau
