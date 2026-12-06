@@ -159,9 +159,13 @@ local function rebrand(s)
 end
 
 local oldNewIndex = nil
+local REBRAND_ON = true
+pcall(function()
+    if GENV.SikeNoRebrand == true then REBRAND_ON = false end
+end)
 
 local function onNewIndex(self, k, v)
-    if KEEP_KEYS[k] and type(v) == "string" then
+    if REBRAND_ON and KEEP_KEYS[k] and type(v) == "string" then
         v = rebrand(v)
     end
     if oldNewIndex then
