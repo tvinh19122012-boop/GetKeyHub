@@ -8,6 +8,7 @@
 local CFG = {
     API_BASE = "https://getkeyhub.onrender.com",
     PAYLOAD  = "https://sikehub-k7m2.web.zaka.live/hub_a8f3c9.txt",
+    PAYLOAD_VER = "1",  -- tang so nay moi lan hub duoc cap nhat
     GETKEY   = "https://sikekey-k7m2.web.zaka.live/",
     KEY_FILE = "sikehub_key.txt",
 }
@@ -277,10 +278,11 @@ local function loadHub(key, hud)
     if not okKey then return false, errKey end
 
     notify("Dang tai hub...", 5)
-    local raw = httpGet(CFG.PAYLOAD)
+    local pUrl = CFG.PAYLOAD .. "?v=" .. tostring(CFG.PAYLOAD_VER)
+    local raw = httpGet(pUrl)
     if (not raw) or #raw < 100000 then
         task.wait(2)
-        raw = httpGet(CFG.PAYLOAD)
+        raw = httpGet(pUrl)
     end
     if (not raw) or #raw < 100000 then
         return false, "Khong tai duoc hub. Thu lai sau."
