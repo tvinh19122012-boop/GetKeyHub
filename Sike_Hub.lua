@@ -1,10 +1,11 @@
 --[[ ============================================================
-     SIKE HUB  -  ENTRY (giao dien doi ten tu Teddy Hub)
+     SIKE HUB - ENTRY (ban v7 - an toan, khong hook metamethod)
      ------------------------------------------------------------
      - Co key: nhap 1 lan, cache 6h, lan sau vao thang
-     - Khong giai ma / khong RC4 / khong base64 -> khong dung hinh
-     - Doi ten hien thi: Teddy Hub / Banana Cat Hub -> Sike Hub
-       (chan ngay luc giao dien duoc tao ra + quet lai vai lan dau)
+     - Khong hookmetamethod / khong setreadonly / khong dong vao
+       metatable cua game  => khong con ly do bi vang game
+     - Doi ten hien thi: chi quet Text tren giao dien vai lan dau
+       (chi doc + ghi chuoi, khong chan luong nao cua game)
      ============================================================ ]]
 
 local CFG = {
@@ -12,7 +13,7 @@ local CFG = {
     GETKEY     = "https://sikekey-k7m2.web.zaka.live/",
     KEY_FILE   = "sike_key.txt",
     CORE_FILE  = "sike_core_cache.lua",
-    VERIFY_TTL = 21600,   -- 6 gio tin key tren may
+    VERIFY_TTL = 21600,     -- 6 gio tin key tren may
     MIN_CORE   = 200000,
     PLACE_EGG  = 107778070777162,
 }
@@ -23,6 +24,7 @@ local BACK = "https://raw.githubusercontent.com/teddyhubdev/diepvy/refs/heads/ma
 local Players = game:GetService("Players")
 local LP = Players.LocalPlayer
 local HttpService = game:GetService("HttpService")
+
 local GENV = (getgenv and getgenv()) or _G
 local LOCAL_STATE = {}
 local function gget(k)
@@ -76,9 +78,7 @@ local function rawGet(url)
 end
 
 local function httpGet(url)
-    local r = rawGet(url)
-    if r then return r end
-    return nil
+    return rawGet(url)
 end
 
 -- ================= FILE (executor khong cho ghi thi giu trong RAM) =================
@@ -86,7 +86,7 @@ local MEM = {}
 
 local function fread(name)
     local ok, s = pcall(function() return readfile(name) end)
-    if ok and type(s) == "string" then return s end
+    if ok and type(s) == "string" and #s > 0 then return s end
     return MEM[name]
 end
 
@@ -123,9 +123,8 @@ end
 -- ================= KEY CACHE =================
 local function readKeyCache()
     local s = fread(CFG.KEY_FILE)
-    if not s then return nil end
-    local k, t = s:match("^([^|\n]*)||(%d+)")
-    if not k then k, t = s:match("^([^\n|]*)|(%d+)") end
+    if type(s) ~= "string" or s == "" then return nil end
+    local k, t = s:match("^([^|\n]*)|(%d+)")
     if not k or k == "" then return nil end
     return { key = (k:gsub("%s", "")), ts = tonumber(t) or 0 }
 end
@@ -134,11 +133,7 @@ local function writeKeyCache(key)
     fwrite(CFG.KEY_FILE, tostring(key) .. "|" .. tostring(nowTs()))
 end
 
--- ================= DOI TEN =================
-local KEEP_KEYS = {
-    Text = true, PlaceholderText = true, Title = true, ContentText = true,
-}
-
+-- ================= DOI TEN (an toan: chi quet Text) =================
 local function rebrand(s)
     if type(s) ~= "string" or #s == 0 then return s end
     if not (string.find(s, "Teddy", 1, true) or string.find(s, "TEDDY", 1, true)
@@ -158,54 +153,25 @@ local function rebrand(s)
     return s
 end
 
-local oldNewIndex = nil
 local REBRAND_ON = true
 pcall(function()
     if GENV.SikeNoRebrand == true then REBRAND_ON = false end
 end)
 
-local function onNewIndex(self, k, v)
-    if REBRAND_ON and KEEP_KEYS[k] and type(v) == "string" then
-        v = rebrand(v)
-    end
-    if oldNewIndex then
-        return oldNewIndex(self, k, v)
-    end
-    return nil
-end
-
-local function installHooks()
-    -- duong 1: hookmetamethod
-    if type(hookmetamethod) == "function" then
-        local ok, res = pcall(function() return hookmetamethod(game, "__newindex", onNewIndex) end)
-        if ok and type(res) == "function" then
-            oldNewIndex = res
-            return true
-        end
-    end
-    -- duong 2: getrawmetatable
-    if type(getrawmetatable) == "function" then
-        local ok, mt = pcall(getrawmetatable, game)
-        if ok and type(mt) == "table" and type(mt.__newindex) == "function" then
-            oldNewIndex = mt.__newindex
-            pcall(function() if setreadonly then setreadonly(mt, false) end end)
-            mt.__newindex = onNewIndex
-            pcall(function() if setreadonly then setreadonly(mt, true) end end)
-            return true
-        end
-    end
-    return false
-end
-
 local function sweepOnce()
+    if not REBRAND_ON then return end
     local roots = {}
     local cg = svc("CoreGui")
     if cg then roots[#roots + 1] = cg end
     local pg = LP and LP:FindFirstChild("PlayerGui")
     if pg then roots[#roots + 1] = pg end
+
+    local budget = 12000
     for _, root in ipairs(roots) do
         pcall(function()
             for _, d in ipairs(root:GetDescendants()) do
+                budget = budget - 1
+                if budget <= 0 then return end
                 if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
                     local ok, txt = pcall(function() return d.Text end)
                     if ok and type(txt) == "string" and txt ~= "" then
@@ -223,12 +189,8 @@ end
 local function startSweep()
     pcall(function()
         task.spawn(function()
-            for i = 1, 12 do
-                task.wait(1)
-                sweepOnce()
-            end
-            for i = 1, 16 do
-                task.wait(3)
+            for _, d in ipairs({ 0.5, 1.5, 3, 6, 10, 16, 25, 40 }) do
+                task.wait(d)
                 sweepOnce()
             end
         end)
@@ -241,7 +203,9 @@ local function notify(text, dur)
     if not sg then return end
     pcall(function()
         sg:SetCore("SendNotification", {
-            Title = "Sike Hub", Text = tostring(rebrand(text)), Duration = dur or 4,
+            Title = "Sike Hub",
+            Text = tostring(rebrand(text)),
+            Duration = dur or 4,
         })
     end)
 end
@@ -251,7 +215,7 @@ local function uiParent()
     if cg then
         local ok = pcall(function()
             local probe = Instance.new("ScreenGui")
-            probe.Name = "SikeProbe_" .. tostring(nowTs())
+            probe.Name = "SikeProbe"
             probe.Parent = cg
             probe:Destroy()
         end)
@@ -261,8 +225,20 @@ local function uiParent()
     return pg
 end
 
+local function spawnTask(fn)
+    pcall(function()
+        if type(task) == "table" and type(task.spawn) == "function" then
+            task.spawn(fn)
+        else
+            coroutine.wrap(fn)()
+        end
+    end)
+end
+
 local function buildUI(msg)
     local parent = uiParent()
+    if not parent then return nil, nil, nil, nil end
+
     pcall(function()
         local old = parent:FindFirstChild("SikeKeyGate")
         if old then old:Destroy() end
@@ -283,9 +259,12 @@ local function buildUI(msg)
     main.Active = true
     pcall(function() main.Draggable = true end)
     main.Parent = gui
-    Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
-    local st = Instance.new("UIStroke", main)
+    local cMain = Instance.new("UICorner")
+    cMain.CornerRadius = UDim.new(0, 10)
+    cMain.Parent = main
+    local st = Instance.new("UIStroke")
     st.Color = Color3.fromRGB(60, 60, 70)
+    st.Parent = main
 
     local title = Instance.new("TextLabel")
     title.Size = UDim2.new(1, -20, 0, 34)
@@ -321,7 +300,9 @@ local function buildUI(msg)
     box.Text = ""
     box.ClearTextOnFocus = false
     box.Parent = main
-    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+    local cBox = Instance.new("UICorner")
+    cBox.CornerRadius = UDim.new(0, 8)
+    cBox.Parent = box
 
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(0, 150, 0, 34)
@@ -333,7 +314,9 @@ local function buildUI(msg)
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
     btn.Text = "KIEM TRA KEY"
     btn.Parent = main
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    local cBtn = Instance.new("UICorner")
+    cBtn.CornerRadius = UDim.new(0, 8)
+    cBtn.Parent = btn
 
     local link = Instance.new("TextButton")
     link.Size = UDim2.new(0, 140, 0, 34)
@@ -345,7 +328,9 @@ local function buildUI(msg)
     link.TextColor3 = Color3.fromRGB(230, 230, 235)
     link.Text = "LAY KEY"
     link.Parent = main
-    Instance.new("UICorner", link).CornerRadius = UDim.new(0, 8)
+    local cLink = Instance.new("UICorner")
+    cLink.CornerRadius = UDim.new(0, 8)
+    cLink.Parent = link
 
     local status = Instance.new("TextLabel")
     status.Size = UDim2.new(1, -20, 0, 20)
@@ -417,17 +402,12 @@ local function readCoreCache()
 end
 
 local function downloadCore()
-    local src
     for _, u in ipairs(coreUrls()) do
         local ok, r = pcall(function() return httpGet(u) end)
         if ok and type(r) == "string" and #r >= CFG.MIN_CORE then
-            src = r
-            break
+            pcall(function() fwrite(CFG.CORE_FILE, r) end)
+            return r
         end
-    end
-    if src then
-        fwrite(CFG.CORE_FILE, src)
-        return src
     end
     return nil
 end
@@ -440,11 +420,20 @@ end
 
 -- ================= CHAY HUB =================
 local function runHub(src)
+    if gget("__SIKE_CORE_RUN") then
+        return false, "Hub da nap roi. Rejoin game neu muon nap lai."
+    end
+
     local loader = loadstring or load
     local fn, err = loader(src, "SikeCore")
-    if not fn then return false, "Loi compile: " .. tostring(err) end
+    if not fn then
+        return false, "Loi compile: " .. tostring(err)
+    end
+
+    gset("__SIKE_CORE_RUN", true)
     local ok, e = pcall(fn)
     if not ok then
+        gset("__SIKE_CORE_RUN", false)
         pcall(function() warn("[Sike Hub] " .. tostring(e)) end)
         return false, "Loi khi chay: " .. tostring(e)
     end
@@ -452,17 +441,15 @@ local function runHub(src)
 end
 
 local function bgVerify(key)
-    pcall(function()
-        task.spawn(function()
-            task.wait(4)
-            local ok, msg, reason = verifyKey(key)
-            if ok then
-                writeKeyCache(key)
-            elseif reason ~= "neterr" and reason ~= "bad" then
-                fdel(CFG.KEY_FILE)
-                notify("Key het han / bi thu hoi. Lay key moi tai " .. CFG.GETKEY, 10)
-            end
-        end)
+    spawnTask(function()
+        task.wait(5)
+        local ok, _, reason = verifyKey(key)
+        if ok then
+            writeKeyCache(key)
+        elseif reason ~= "neterr" and reason ~= "bad" then
+            fdel(CFG.KEY_FILE)
+            notify("Key het han / bi thu hoi. Lay key moi tai " .. CFG.GETKEY, 10)
+        end
     end)
 end
 
@@ -476,16 +463,16 @@ gset("__SIKE_LOADING", true)
 local lastMsg = ""
 
 local function boot(src, key)
-    installHooks()
-    startSweep()
     local ok, err = runHub(src)
-    gset("__SIKE_LOADING", false)
     if ok then
+        gset("__SIKE_LOADING", false)
+        startSweep()
         bgVerify(key)
         sweepOnce()
         return true
     end
     lastMsg = err or ""
+    gset("__SIKE_LOADING", false)
     return false
 end
 
@@ -521,6 +508,7 @@ gset("__SIKE_LOADING", false)
 local gui, box, status, btn = buildUI(lastMsg)
 
 local function tryKey()
+    if not box or not btn then return end
     local k = (box.Text or ""):gsub("%s", ""):upper()
     if k == "" then
         status.TextColor3 = Color3.fromRGB(255, 120, 120)
@@ -530,7 +518,8 @@ local function tryKey()
     btn.Text = "..."
     status.TextColor3 = Color3.fromRGB(255, 220, 120)
     status.Text = "Dang kiem tra..."
-    task.spawn(function()
+
+    spawnTask(function()
         local okKey, msgKey = verifyKey(k)
         if not okKey then
             gset("__SIKE_LOADING", false)
@@ -539,8 +528,10 @@ local function tryKey()
             status.Text = msgKey or "Key khong hop le."
             return
         end
+
         writeKeyCache(k)
         status.Text = "Key hop le, dang nap Sike Hub..."
+
         local src = getCore()
         if not src then
             btn.Text = "KIEM TRA KEY"
@@ -548,13 +539,18 @@ local function tryKey()
             status.Text = "Khong tai duoc hub. Thu lai sau."
             return
         end
-        pcall(function() gui:Destroy() end)
+
+        pcall(function() if gui then gui:Destroy() end end)
         if not boot(src, k) then
             local g2, _, s2, b2 = buildUI(lastMsg)
-            pcall(function() s2.Text = lastMsg end)
-            b2.MouseButton1Click:Connect(tryKey)
+            if b2 then
+                pcall(function() s2.Text = lastMsg end)
+                b2.MouseButton1Click:Connect(tryKey)
+            end
         end
     end)
 end
 
-btn.MouseButton1Click:Connect(tryKey)
+if btn then
+    btn.MouseButton1Click:Connect(tryKey)
+end
