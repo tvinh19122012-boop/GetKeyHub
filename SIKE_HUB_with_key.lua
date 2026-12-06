@@ -1,325 +1,359 @@
---[[
-==================================================================
-  SIKE HUB  -  LOADER KHOÁ KEY  (ban 2026-12)
-  --------------------------------------------------------------
-  Cach dung: dan 1 dong nay vao executor:
-
-    loadstring(game:HttpGet("https://raw.githubusercontent.com/tvinh19122012-boop/GetKeyHub/main/SIKE_HUB_with_key.lua"))()
-
-  File nay lam 2 viec:
-    1. Hoi key + kiem tra han
-    2. Key dung thi nap hub that (Sike_Hub_Full.lua tren cung repo)
-
-  Doi key / them key: sua file keys.txt tren GitHub (moi dong 1 key)
-==================================================================
-]]
+--[[ ============================================================
+     SIKE HUB - LOADER v3
+     - Chay duoc tren DeltaX / moi executor Android
+     - Hub khong giai ma tren may -> khong dong bang
+     - Key verify qua server, key luu lai may
+     ============================================================ ]]
 
 local CFG = {
-    HUB_URL  = "https://raw.githubusercontent.com/tvinh19122012-boop/GetKeyHub/main/Sike_Hub_Full.lua",
-    KEYS_URL = "https://raw.githubusercontent.com/tvinh19122012-boop/GetKeyHub/main/keys.txt",
+    API_BASE = "https://getkeyhub.onrender.com",
+    PAYLOAD  = "https://sikehub-k7m2.web.zaka.live/hub_a8f3c9.txt",
     GETKEY   = "https://sikekey-k7m2.web.zaka.live/",
     KEY_FILE = "sikehub_key.txt",
-    API_BASE = "https://getkeyhub.onrender.com",  -- server key (de trong = doc keys.txt)
 }
 
-------------------------------------------------------------------
--- helpers
-------------------------------------------------------------------
-local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
-local CoreGui = (pcall(function() return game:GetService("CoreGui") end) and game:GetService("CoreGui")) or nil
-local Player = Players.LocalPlayer
+local Players   = game:GetService("Players")
+local LP        = Players.LocalPlayer
+local HttpService = game:GetService("HttpService")
 
+local GENV = (getgenv and getgenv()) or _G
+
+local function svc(name)
+    local ok, s = pcall(function() return game:GetService(name) end)
+    if ok then return s end
+    return nil
+end
+
+-- ================= HTTP (nhieu duong, chiu executor yeu) =================
 local function enc(s)
-    return (tostring(s):gsub("[^%w%-%._~]", function(c)
-        return string.format("%%%02X", string.byte(c))
-    end))
+    local t = {}
+    s = tostring(s)
+    for i = 1, #s do t[i] = string.format("%%%02X", string.byte(s, i)) end
+    return table.concat(t)
+end
+
+local function rawGet(url)
+    local ok, res = pcall(function() return game:HttpGet(url) end)
+    if ok and type(res) == "string" and #res > 0 then return res end
+
+    local fns = {}
+    pcall(function() if syn and syn.request then fns[#fns + 1] = syn.request end end)
+    pcall(function() if http and http.request then fns[#fns + 1] = http.request end end)
+    pcall(function() if request then fns[#fns + 1] = request end end)
+    pcall(function() if http_request then fns[#fns + 1] = http_request end end)
+    for _, fn in ipairs(fns) do
+        local ok2, r = pcall(fn, { Url = url, Method = "GET" })
+        if ok2 and type(r) == "table" and type(r.Body) == "string" and #r.Body > 0 then
+            return r.Body
+        end
+    end
+
+    local ok3, res3 = pcall(function() return game:HttpGet(url, true) end)
+    if ok3 and type(res3) == "string" and #res3 > 0 then return res3 end
+    return nil
 end
 
 local function httpGet(url)
-    local ok, res = pcall(function() return game:HttpGet(url, true) end)
-    if ok and type(res) == "string" then return res end
-    return nil
+    local r = rawGet(url)
+    if r then return r end
+    local sep = url:find("?", 1, true) and "&" or "?"
+    local bust = sep .. "t=" .. tostring(os.time()) .. tostring(math.random(100, 999))
+    return rawGet(url .. bust)
 end
 
-local function hwid()
-    local ok, id = pcall(function()
-        if gethwid then return gethwid() end
-        if syn and syn.get_hwid then return syn.get_hwid() end
-        if getgenv and getgenv().SIKE_HWID then return getgenv().SIKE_HWID end
-        return game:GetService("RbxAnalyticsService"):GetClientId()
-    end)
-    if ok and id and #tostring(id) > 0 then return tostring(id) end
-    return "u" .. tostring(Player and Player.UserId or 0)
-end
-
-local HWID = hwid()
-
-local function readFile(f)
-    local ok, v = pcall(function() return readfile(f) end)
-    if ok and type(v) == "string" then return v end
-    return nil
-end
-
-local function writeFile(f, v)
-    pcall(function() writefile(f, v) end)
-end
-
-local function notify(txt, dur)
+-- ================= HWID =================
+local function getHWID()
+    local h
     pcall(function()
-        local sg = game:GetService("StarterGui")
-        sg:SetCore("SendNotification", { Title = "Sike Hub", Text = txt, Duration = dur or 4 })
+        local a = svc("RbxAnalyticsService")
+        if a then h = a:GetClientId() end
+    end)
+    if type(h) ~= "string" or h == "" then
+        pcall(function() if gethwid then h = tostring(gethwid()) end end)
+    end
+    if type(h) ~= "string" or h == "" then
+        pcall(function() if syn and syn.get_hwid then h = tostring(syn.get_hwid()) end end)
+    end
+    if type(h) ~= "string" or h == "" then
+        h = tostring(LP.UserId) .. "|" .. tostring(LP.Name)
+    end
+    return (tostring(h):gsub("[^%w%-_%.%|]", ""))
+end
+
+-- ================= UI PHU =================
+local function notify(text, dur)
+    local sg = svc("StarterGui")
+    if not sg then return end
+    pcall(function()
+        sg:SetCore("SendNotification", {
+            Title = "Sike Hub", Text = tostring(text), Duration = dur or 4,
+        })
     end)
 end
 
-local function today()
-    local t = os.date("*t")
-    return t.year * 10000 + t.month * 100 + t.day
+local function readSaved()
+    local ok, s = pcall(readfile, CFG.KEY_FILE)
+    if ok and type(s) == "string" then return (s:gsub("%s", "")) end
 end
 
-local function expToNum(s)
-    s = tostring(s or ""):gsub("%s", "")
-    if s == "" then return nil end
-    local y, m, d = s:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
-    if not y then return nil end
-    return tonumber(y) * 10000 + tonumber(m) * 100 + tonumber(d)
-end
+local function saveKey(k) pcall(writefile, CFG.KEY_FILE, k) end
 
-------------------------------------------------------------------
--- kiem tra key
-------------------------------------------------------------------
-local function verifyLocal(key)
-    local body = httpGet(CFG.KEYS_URL)
-    if not body then return false, "Khong tai duoc danh sach key. Thu lai sau." end
-    key = tostring(key):upper():gsub("%s", "")
-    for line in body:gmatch("[^\r\n]+") do
-        line = line:gsub("^%s+", ""):gsub("%s+$", "")
-        if line ~= "" and line:sub(1, 1) ~= "#" then
-            local k, e, note = line:match("^([^|]+)|?([^|]*)|?(.*)$")
-            if k and k:upper():gsub("%s", "") == key then
-                local n = expToNum(e)
-                if n and n < today() then
-                    return false, "Key da het han (" .. e .. ")."
-                end
-                return true, (e ~= "" and ("Han dung: " .. e) or "Khong gioi han han dung")
-            end
+local function clearOldHub()
+    local names = { "Sike Hub [NEW]", "Sike Hub", "SikeHub" }
+    local parents = {}
+    local cg = svc("CoreGui")
+    if cg then parents[#parents + 1] = cg end
+    local pg = LP and LP:FindFirstChild("PlayerGui")
+    if pg then parents[#parents + 1] = pg end
+    for _, p in ipairs(parents) do
+        for _, n in ipairs(names) do
+            pcall(function()
+                local g = p:FindFirstChild(n)
+                if g and g:IsA("ScreenGui") then g:Destroy() end
+            end)
         end
     end
-    return false, "Key khong dung hoac da bi xoa."
 end
 
-local function verifyApi(key)
-    local url = CFG.API_BASE .. "/api/verify?key=" .. enc(key) .. "&hwid=" .. enc(HWID)
-    local body = httpGet(url)
-    if not body then return false, "Server key khong phan hoi." end
-    if body:find('"valid"%s*:%s*true') or body:find('"ok"%s*:%s*true') then
-        return true, "Key hop le"
+local function uiParent()
+    local cg = svc("CoreGui")
+    if cg then
+        local ok = pcall(function()
+            local probe = Instance.new("ScreenGui")
+            probe.Name = "SikeProbe_" .. tostring(os.time())
+            probe.Parent = cg
+            probe:Destroy()
+        end)
+        if ok then return cg end
     end
-    local msg = body:match('"message"%s*:%s*"([^"]*)"') or body:match('"error"%s*:%s*"([^"]*)"')
-    return false, msg or "Key khong hop le."
+    local pg = LP and LP:WaitForChild("PlayerGui", 5)
+    return pg
 end
 
-local function verify(key)
-    key = tostring(key or ""):gsub("^%s+", ""):gsub("%s+$", "")
-    if #key < 4 then return false, "Key qua ngan." end
-    if CFG.API_BASE ~= "" then return verifyApi(key) end
-    return verifyLocal(key)
-end
-
-------------------------------------------------------------------
--- nap hub
-------------------------------------------------------------------
-local function loadHub()
-    local src = httpGet(CFG.HUB_URL)
-    if not src or #src < 1000 then
-        notify("Khong tai duoc hub. Kiem tra mang roi thu lai.", 6)
-        return nil
-    end
-    local fn, err = loadstring(src, "SikeHub")
-    if not fn then
-        notify("Loi nap hub: " .. tostring(err), 8)
-        return nil
-    end
-    local ok, e = pcall(fn)
-    if not ok then notify("Loi chay hub: " .. tostring(e), 8) end
-    return ok
-end
-
-------------------------------------------------------------------
--- UI
-------------------------------------------------------------------
-local A = {
-    bg     = Color3.fromRGB(13, 16, 23),
-    panel  = Color3.fromRGB(17, 21, 30),
-    stroke = Color3.fromRGB(42, 52, 74),
-    accent = Color3.fromRGB(88, 196, 255),
-    ok     = Color3.fromRGB(90, 220, 150),
-    bad    = Color3.fromRGB(255, 96, 110),
-    text   = Color3.fromRGB(240, 244, 252),
-    dim    = Color3.fromRGB(150, 162, 184),
-}
-
-local function buildUI(prefill)
-    local parent = CoreGui or Player:WaitForChild("PlayerGui")
-    local old = parent:FindFirstChild("SikeKeyGate")
-    if old then old:Destroy() end
+-- ================= KEY UI =================
+local function buildUI(msg)
+    local parent = uiParent()
+    local old
+    pcall(function()
+        old = parent:FindFirstChild("SikeKeyGate")
+        if old then old:Destroy() end
+    end)
 
     local gui = Instance.new("ScreenGui")
     gui.Name = "SikeKeyGate"
     gui.ResetOnSpawn = false
-    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     gui.IgnoreGuiInset = true
+    pcall(function() gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling end)
     gui.Parent = parent
 
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.fromOffset(380, 250)
-    frame.Position = UDim2.new(0.5, -190, 0.5, -125)
-    frame.BackgroundColor3 = A.bg
-    frame.BorderSizePixel = 0
-    frame.Active = true
-    frame.Draggable = true
-    frame.Parent = gui
-
-    local ui = Instance.new("UICorner"); ui.CornerRadius = UDim.new(0, 16); ui.Parent = frame
-    local st = Instance.new("UIStroke"); st.Color = A.stroke; st.Thickness = 1.5; st.Parent = frame
-
-    local glow = Instance.new("Frame")
-    glow.Size = UDim2.new(1, 0, 0, 78)
-    glow.BackgroundColor3 = A.accent
-    glow.BackgroundTransparency = 0.9
-    glow.BorderSizePixel = 0
-    glow.Parent = frame
-    local g = Instance.new("UICorner"); g.CornerRadius = UDim.new(0, 16); g.Parent = glow
+    local main = Instance.new("Frame")
+    main.Size = UDim2.new(0, 330, 0, 178)
+    main.Position = UDim2.new(0.5, -165, 0.5, -89)
+    main.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+    main.BorderSizePixel = 0
+    main.Active = true
+    pcall(function() main.Draggable = true end)
+    main.Parent = gui
+    Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
+    local st = Instance.new("UIStroke", main)
+    st.Color = Color3.fromRGB(60, 60, 70)
 
     local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -20, 0, 34)
+    title.Position = UDim2.new(0, 10, 0, 6)
     title.BackgroundTransparency = 1
-    title.Position = UDim2.fromOffset(20, 16)
-    title.Size = UDim2.new(1, -100, 0, 26)
     title.Font = Enum.Font.GothamBold
-    title.TextSize = 20
+    title.TextSize = 17
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
     title.TextXAlignment = Enum.TextXAlignment.Left
-    title.TextColor3 = A.text
-    title.Text = "SIKE HUB"
-    title.Parent = frame
+    title.Text = "SIKE HUB - NHAP KEY"
+    title.Parent = main
 
-    local sub = Instance.new("TextLabel")
-    sub.BackgroundTransparency = 1
-    sub.Position = UDim2.fromOffset(20, 42)
-    sub.Size = UDim2.new(1, -40, 0, 18)
-    sub.Font = Enum.Font.Gotham
-    sub.TextSize = 12
-    sub.TextXAlignment = Enum.TextXAlignment.Left
-    sub.TextColor3 = A.dim
-    sub.Text = "Nhap key de mo khoa  ·  bam LAY KEY de lay key mien phi"
-    sub.Parent = frame
-
-    local close = Instance.new("TextButton")
-    close.Size = UDim2.fromOffset(28, 28)
-    close.Position = UDim2.new(1, -40, 0, 14)
-    close.BackgroundColor3 = A.panel
-    close.Text = "×"
-    close.Font = Enum.Font.GothamBold
-    close.TextSize = 16
-    close.TextColor3 = A.dim
-    close.AutoButtonColor = false
-    close.Parent = frame
-    local c1 = Instance.new("UICorner"); c1.CornerRadius = UDim.new(0, 8); c1.Parent = close
-    close.MouseButton1Click:Connect(function() gui:Destroy() end)
+    local hint = Instance.new("TextLabel")
+    hint.Size = UDim2.new(1, -20, 0, 18)
+    hint.Position = UDim2.new(0, 10, 0, 40)
+    hint.BackgroundTransparency = 1
+    hint.Font = Enum.Font.Gotham
+    hint.TextSize = 12
+    hint.TextColor3 = Color3.fromRGB(170, 170, 180)
+    hint.TextXAlignment = Enum.TextXAlignment.Left
+    hint.Text = "Lay key tai: " .. CFG.GETKEY
+    hint.Parent = main
 
     local box = Instance.new("TextBox")
-    box.Position = UDim2.fromOffset(20, 84)
-    box.Size = UDim2.new(1, -40, 0, 42)
-    box.BackgroundColor3 = A.panel
+    box.Size = UDim2.new(1, -20, 0, 36)
+    box.Position = UDim2.new(0, 10, 0, 66)
+    box.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
     box.BorderSizePixel = 0
-    box.PlaceholderText = "SIKE-XXXX-XXXX-XXXX"
-    box.Text = prefill or ""
-    box.ClearTextOnFocus = false
     box.Font = Enum.Font.Gotham
     box.TextSize = 14
-    box.TextColor3 = A.text
-    box.PlaceholderColor3 = A.dim
-    box.Parent = frame
-    local b1 = Instance.new("UICorner"); b1.CornerRadius = UDim.new(0, 10); b1.Parent = box
-    local b2 = Instance.new("UIStroke"); b2.Color = A.stroke; b2.Parent = box
+    box.TextColor3 = Color3.fromRGB(255, 255, 255)
+    box.PlaceholderText = "SIKE-XXXX-XXXX"
+    box.Text = ""
+    box.ClearTextOnFocus = false
+    box.Parent = main
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 150, 0, 34)
+    btn.Position = UDim2.new(0, 10, 0, 112)
+    btn.BackgroundColor3 = Color3.fromRGB(88, 101, 242)
+    btn.BorderSizePixel = 0
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 14
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Text = "KIEM TRA KEY"
+    btn.Parent = main
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+    local link = Instance.new("TextButton")
+    link.Size = UDim2.new(0, 140, 0, 34)
+    link.Position = UDim2.new(1, -150, 0, 112)
+    link.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
+    link.BorderSizePixel = 0
+    link.Font = Enum.Font.GothamBold
+    link.TextSize = 13
+    link.TextColor3 = Color3.fromRGB(230, 230, 235)
+    link.Text = "LAY KEY"
+    link.Parent = main
+    Instance.new("UICorner", link).CornerRadius = UDim.new(0, 8)
 
     local status = Instance.new("TextLabel")
+    status.Size = UDim2.new(1, -20, 0, 20)
+    status.Position = UDim2.new(0, 10, 0, 152)
     status.BackgroundTransparency = 1
-    status.Position = UDim2.fromOffset(22, 132)
-    status.Size = UDim2.new(1, -44, 0, 18)
     status.Font = Enum.Font.Gotham
     status.TextSize = 12
+    status.TextColor3 = Color3.fromRGB(255, 120, 120)
     status.TextXAlignment = Enum.TextXAlignment.Left
-    status.TextColor3 = A.dim
-    status.Text = ""
-    status.Parent = frame
+    status.Text = msg or ""
+    status.Parent = main
 
-    local function mkBtn(text, xoff, col, txtcol)
-        local b = Instance.new("TextButton")
-        b.Position = UDim2.new(0, xoff, 1, -68)
-        b.Size = UDim2.new(0.5, -30, 0, 44)
-        b.BackgroundColor3 = col
-        b.AutoButtonColor = false
-        b.Font = Enum.Font.GothamBold
-        b.TextSize = 14
-        b.TextColor3 = txtcol or Color3.fromRGB(10, 14, 20)
-        b.Text = text
-        b.Parent = frame
-        local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0, 10); cc.Parent = b
-        return b
-    end
-
-    local btnCheck = mkBtn("XÁC NHẬN", 20, A.accent)
-    local btnGet = mkBtn("LẤY KEY", 190, A.panel, A.text)
-    local gs = Instance.new("UIStroke"); gs.Color = A.stroke; gs.Parent = btnGet
-
-    local busy = false
-    local function run(key)
-        if busy then return end
-        busy = true
-        status.TextColor3 = A.dim
-        status.Text = "Dang kiem tra..."
-        task.spawn(function()
-            local ok, msg = verify(key)
-            if ok then
-                status.TextColor3 = A.ok
-                status.Text = msg or "Key hop le"
-                writeFile(CFG.KEY_FILE, key)
-                task.wait(0.6)
-                gui:Destroy()
-                notify("Key hop le - dang nap Sike Hub...", 5)
-                loadHub()
-            else
-                status.TextColor3 = A.bad
-                status.Text = msg or "Key khong hop le"
-            end
-            busy = false
+    pcall(function()
+        link.MouseButton1Click:Connect(function()
+            pcall(function() setclipboard(CFG.GETKEY) end)
+            notify("Da copy link lay key: " .. CFG.GETKEY, 5)
+            status.TextColor3 = Color3.fromRGB(140, 220, 140)
+            status.Text = "Da copy link lay key vao clipboard."
         end)
-    end
-
-    btnCheck.MouseButton1Click:Connect(function() run(box.Text) end)
-    box.FocusLost:Connect(function(enter) if enter then run(box.Text) end end)
-    btnGet.MouseButton1Click:Connect(function()
-        pcall(function()
-            if setclipboard then setclipboard(CFG.GETKEY) end
-        end)
-        status.TextColor3 = A.accent
-        status.Text = "Da copy link lay key - mo trinh duyet va dan."
-        notify("Da copy link lay key: " .. CFG.GETKEY, 6)
     end)
 
-    return gui
+    return gui, box, status, btn
 end
 
-------------------------------------------------------------------
--- main
-------------------------------------------------------------------
-local saved = readFile(CFG.KEY_FILE)
-if saved and #saved > 3 then
-    local ok, msg = verify(saved)
-    if ok then
-        notify("Key con han - dang nap Sike Hub...", 4)
-        if loadHub() then return end
+-- ================= VERIFY =================
+local function verifyKey(key)
+    local url = CFG.API_BASE .. "/api/verify?key=" .. enc(key) .. "&hwid=" .. enc(getHWID())
+    local body
+    for i = 1, 3 do
+        body = httpGet(url)
+        if body and body ~= "" then break end
+        if i < 3 then
+            notify("Server dang khoi dong, cho chut...", 4)
+            task.wait(3)
+        end
     end
+    if not body then return false, "Khong ket noi duoc server key." end
+
+    local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+    if not ok or type(data) ~= "table" then return false, "Server tra ve du lieu la." end
+    if data.status ~= "success" then return false, tostring(data.message or "Loi server.") end
+    if data.valid then return true end
+
+    local r = tostring(data.reason or "")
+    if r == "not_found" then return false, "Key khong ton tai."
+    elseif r == "expired" then return false, "Key da het han."
+    elseif r == "wrong_hwid" then return false, "Key nay khoa may khac roi."
+    elseif r == "device_limit" then return false, "Key da du so may."
+    elseif r == "missing_hwid" then return false, "Khong lay duoc HWID may."
+    end
+    return false, "Key khong hop le (" .. r .. ")"
 end
 
-buildUI(saved)
+-- ================= LOAD HUB =================
+local function loadHub(key, hud)
+    notify("Dang kiem tra key...", 5)
+    local okKey, errKey = verifyKey(key)
+    if not okKey then return false, errKey end
+
+    notify("Dang tai hub...", 5)
+    local raw = httpGet(CFG.PAYLOAD)
+    if (not raw) or #raw < 100000 then
+        task.wait(2)
+        raw = httpGet(CFG.PAYLOAD)
+    end
+    if (not raw) or #raw < 100000 then
+        return false, "Khong tai duoc hub. Thu lai sau."
+    end
+
+    local src = raw:gsub("\1", "")
+    if #src < 100000 then return false, "Hub bi loi khi tai. Thu lai sau." end
+
+    if hud then pcall(function() hud:Destroy() end) end
+    notify("Dang chay Sike Hub...", 4)
+    task.wait()
+
+    local fn, cerr = loadstring(src, "SikeHub")
+    if not fn then return false, "Loi compile: " .. tostring(cerr) end
+
+    clearOldHub()
+    local ok, e = pcall(fn)
+    GENV.__SIKE_LOADING = false
+    if not ok then
+        warn("[Sike Hub] " .. tostring(e))
+        return false, "Loi khi chay hub: " .. tostring(e)
+    end
+    return true
+end
+
+-- ================= MAIN =================
+if GENV.__SIKE_LOADING then
+    notify("Dang nap Sike Hub, cho chut...", 3)
+    return
+end
+GENV.__SIKE_LOADING = true
+
+local function bail(msg)
+    GENV.__SIKE_LOADING = false
+    return msg
+end
+
+local saved = readSaved()
+if saved and saved ~= "" then
+    local okRun, msg = loadHub(saved, nil)
+    if okRun then
+        GENV.__SIKE_LOADING = false
+        return
+    end
+    bail(msg)
+    if msg and (msg:find("tai duoc") or msg:find("ket noi")) then
+        notify(msg, 6)
+        return
+    end
+    pcall(delfile, CFG.KEY_FILE)
+end
+
+GENV.__SIKE_LOADING = false
+
+local gui, box, status, btn = buildUI("")
+btn.MouseButton1Click:Connect(function()
+    local k = (box.Text or ""):gsub("%s", ""):upper()
+    if k == "" then
+        status.Text = "Nhap key truoc da."
+        return
+    end
+    btn.Text = "..."
+    status.TextColor3 = Color3.fromRGB(255, 220, 120)
+    status.Text = "Dang kiem tra..."
+    task.spawn(function()
+        local okRun, msg = loadHub(k, gui)
+        if okRun then
+            saveKey(k)
+            return
+        end
+        GENV.__SIKE_LOADING = false
+        btn.Text = "KIEM TRA KEY"
+        status.TextColor3 = Color3.fromRGB(255, 120, 120)
+        status.Text = msg or "Key khong hop le."
+    end)
+end)
